@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>せかいザツダン | 言語の壁なし・世界とつながる音声雑談</title>
+<meta name="description" content="テーマを選ぶだけで世界中の誰かとつながり、お互いの母国語のままリアルタイム音声雑談。Gemini翻訳＆音声読み上げ。">
+<meta name="theme-color" content="#070b1f">
+<meta property="og:title" content="せかいザツダン">
+<meta property="og:description" content="言語の壁なし・世界とつながる音声雑談">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ===== 背景：Google Earth Studio 動画 / CSS 地球フォールバック ===== -->
+<div id="earth-layer" aria-hidden="true">
+  <div class="stars"></div>
+  <video id="earth-bg" muted loop playsinline preload="none"></video>
+  <div class="css-globe" id="css-globe"><div class="globe-land"></div><div class="globe-shine"></div></div>
+  <div class="earth-veil"></div>
+</div>
+
+<!-- ===== ヘッダー ===== -->
+<header class="app-header">
+  <div class="brand">
+    <span class="brand-mark">🌏</span>
+    <span class="brand-name">せかいザツダン</span>
+    <span class="ver-badge" data-version></span>
+  </div>
+  <div class="header-right">
+    <button class="key-chip" id="key-chip" title="APIキー稼働状況" hidden>
+      <span class="dot"></span><span id="key-chip-text">API: —</span>
+    </button>
+    <button class="icon-btn" id="btn-guide" title="使い方ガイド">❓</button>
+    <button class="icon-btn" id="btn-settings" title="設定">⚙️</button>
+    <div class="user-menu" id="user-menu" hidden>
+      <button class="icon-btn user-btn" id="btn-user"><span id="user-initial">U</span></button>
+      <div class="user-dropdown" id="user-dropdown" hidden>
+        <div class="ud-head"><strong id="ud-name"></strong><small id="ud-lang"></small></div>
+        <button data-nav="home">🏠 ホーム</button>
+        <button data-nav="allow">🔒 公開範囲・許可リスト</button>
+        <button id="btn-share-app">📤 アプリを友だちに紹介</button>
+        <button id="btn-change-pw-menu">🔑 パスワード変更</button>
+        <button id="btn-logout" class="danger">🚪 ログアウト</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="app">
+
+  <!-- ===== 認証（ログイン / 新規登録 / パスワード忘れ） ===== -->
+  <section class="view" id="view-auth">
+    <div class="hero">
+      <h1>テーマを選ぶだけで、<br>世界の誰かと<span class="grad">母国語のまま</span>おしゃべり。</h1>
+      <p>あなたの声は相手の言葉に、相手の声はあなたの言葉に。Gemini がリアルタイムで翻訳して読み上げます。</p>
+    </div>
+
+    <div class="card auth-card">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="login" role="tab">ログイン</button>
+        <button class="tab" data-tab="register" role="tab">新規会員登録</button>
+      </div>
+
+      <!-- ログイン -->
+      <form class="tab-panel active" id="form-login" data-panel="login" autocomplete="on">
+        <label class="field"><span>メールアドレス</span>
+          <input type="email" name="email" required autocomplete="email" placeholder="you@example.com">
+        </label>
+        <label class="field"><span>パスワード</span>
+          <div class="pw-wrap">
+            <input type="password" name="password" required autocomplete="current-password" placeholder="パスワード（初回は仮パスワード）">
+            <button type="button" class="eye" data-eye aria-label="パスワードを表示">👁️</button>
+          </div>
+        </label>
+        <button type="submit" class="btn primary block">ログイン</button>
+        <button type="button" class="link-btn" id="btn-forgot">パスワードを忘れた場合</button>
+      </form>
+
+      <!-- 新規登録 -->
+      <form class="tab-panel" id="form-register" data-panel="register" autocomplete="on">
+        <label class="field"><span>メールアドレス</span>
+          <input type="email" name="email" required autocomplete="email" placeholder="you@example.com">
+        </label>
+        <label class="field"><span>ユーザー名（2〜20文字）</span>
+          <input type="text" name="username" required minlength="2" maxlength="20" autocomplete="nickname" placeholder="例: ken_movie">
+        </label>
+        <div class="field-row">
+          <label class="field"><span>母国語</span>
+            <select name="lang" required data-lang-select></select>
+          </label>
+          <label class="field"><span>国・地域</span>
+            <select name="country" required data-country-select></select>
+          </label>
+        </div>
+
+        <div class="terms-box" tabindex="0">
+          <h3>ご利用にあたっての注意事項・規約</h3>
+          <p><strong>1. 注意事項</strong>　本サービスは見知らぬ相手と音声で雑談するサービスです。氏名・住所・電話番号・勤務先・SNSアカウント等の個人情報を相手に伝えないでください。未成年の方は保護者の同意を得てご利用ください。</p>
+          <p><strong>2. 免責事項</strong>　AI翻訳・音声読み上げは誤訳や不自然な表現を含む場合があります。運営者は翻訳の正確性、サービスの継続性、会話内容、利用により生じた損害について一切の責任を負いません。</p>
+          <p><strong>3. 自己責任の原則</strong>　本サービスの利用、相手との会話内容、会話後の連絡や交流は、すべてご自身の判断と責任において行ってください。</p>
+          <p><strong>4. 当事者間での問題解決</strong>　利用者間でトラブルが生じた場合は、当事者間で解決するものとし、運営者は仲裁・補償を行いません。誹謗中傷・勧誘・わいせつ・差別的な発言は禁止です。</p>
+          <p><small>規約バージョン: 2026-12-01</small></p>
+        </div>
+        <div class="agree-list">
+          <label class="check"><input type="checkbox" data-agree="caution"> 注意事項を読み、個人情報を伝えないことに同意します</label>
+          <label class="check"><input type="checkbox" data-agree="disclaimer"> 免責事項（AI翻訳の誤り等）に同意します</label>
+          <label class="check"><input type="checkbox" data-agree="selfResponsibility"> 自己責任の原則に同意します</label>
+          <label class="check"><input type="checkbox" data-agree="disputes"> トラブルは当事者間で解決することに同意します</label>
+        </div>
+        <button type="submit" class="btn primary block" id="btn-register" disabled>同意して登録する</button>
+        <p class="hint">登録後、仮パスワードが画面に表示され、メールでも届きます。</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- ===== パスワード変更（初回強制 / 任意） ===== -->
+  <section class="view" id="view-change-pw">
+    <div class="card narrow">
+      <h2 id="cpw-title">🔑 本パスワードを設定してください</h2>
+      <p class="muted" id="cpw-desc">安全のため、仮パスワードから本パスワードへの変更が必要です。</p>
+      <form id="form-change-pw">
+        <label class="field"><span id="cpw-current-label">現在のパスワード（仮パスワード）</span>
+          <div class="pw-wrap">
+            <input type="password" name="current" required autocomplete="current-password">
+            <button type="button" class="eye" data-eye aria-label="表示切替">👁️</button>
+          </div>
+        </label>
+        <label class="field"><span>新しいパスワード（英字＋数字・8文字以上）</span>
+          <div class="pw-wrap">
+            <input type="password" name="next" required minlength="8" autocomplete="new-password">
+            <button type="button" class="eye" data-eye aria-label="表示切替">👁️</button>
+          </div>
+        </label>
+        <div class="pw-meter"><span id="pw-meter-bar"></span></div>
+        <label class="field"><span>新しいパスワード（確認）</span>
+          <div class="pw-wrap">
+            <input type="password" name="confirm" required minlength="8" autocomplete="new-password">
+            <button type="button" class="eye" data-eye aria-label="表示切替">👁️</button>
+          </div>
+        </label>
+        <button type="submit" class="btn primary block">パスワードを変更</button>
+        <button type="button" class="link-btn" id="btn-cpw-cancel" hidden>キャンセル</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ===== ホーム（テーマ選択） ===== -->
+  <section class="view" id="view-home">
+    <div class="home-head">
+      <div>
+        <h2>こんにちは、<span id="home-name"></span> さん</h2>
+        <p class="muted">話したいテーマを選んでください。同じテーマを選んだ世界中の誰かとつながります。</p>
+      </div>
+      <div class="lang-pill" id="home-lang-pill" title="母国語の変更"></div>
+    </div>
+
+    <div class="theme-grid" id="theme-grid"></div>
+
+    <div class="home-actions">
+      <button class="btn primary big" id="btn-start-match" disabled>🌍 世界とつながる</button>
+      <div class="mode-summary" id="mode-summary"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>👨‍👩‍👧 家族・友だちとだけ話す</h3>
+        <p class="muted small">招待ルームは、あなたの「公開許可リスト」に入っている会員だけが参加できます。</p>
+        <div class="row">
+          <button class="btn" id="btn-create-private">招待ルームを作る</button>
+        </div>
+        <div class="row">
+          <input type="text" id="input-room-code" placeholder="招待コード（6文字）" maxlength="6" class="code-input">
+          <button class="btn ghost" id="btn-join-private">参加</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>🟢 あなたに公開している友だち</h3>
+        <ul class="friend-list" id="friend-list"><li class="muted small">読み込み中…</li></ul>
+        <button class="link-btn" data-nav="allow">公開許可リストを管理 →</button>
+      </div>
+    </div>
+
+    <div class="visibility-banner" id="visibility-banner"></div>
+  </section>
+
+  <!-- ===== 待機ルーム ===== -->
+  <section class="view" id="view-waiting">
+    <div class="waiting-box">
+      <div class="pulse-ring"><span id="waiting-theme-icon">🌍</span></div>
+      <h2 id="waiting-title">世界中から話し相手を探しています…</h2>
+      <p class="muted" id="waiting-sub">テーマ: —</p>
+      <p class="waiting-tip" id="waiting-tip"></p>
+      <button class="btn ghost" id="btn-cancel-match">キャンセル</button>
+    </div>
+  </section>
+
+  <!-- ===== 雑談ルーム ===== -->
+  <section class="view" id="view-room">
+    <div class="room-head card">
+      <div class="partner">
+        <div class="partner-flag" id="partner-flag">🌐</div>
+        <div>
+          <div class="partner-name" id="partner-name">相手を待っています…</div>
+          <div class="partner-meta" id="partner-meta"></div>
+        </div>
+      </div>
+      <div class="room-tools">
+        <span class="room-theme" id="room-theme"></span>
+        <button class="icon-btn" id="btn-room-share" title="ルームを共有">📤</button>
+        <button class="btn danger small" id="btn-leave">退出</button>
+      </div>
+    </div>
+
+    <div class="invite-panel card" id="invite-panel" hidden>
+      <p>招待コード <strong class="room-code" id="room-code-text"></strong></p>
+      <p class="muted small">公開許可リストに入っている家族・友だちだけが参加できます。</p>
+      <div class="share-row">
+        <button class="btn line" data-share="line">LINEで送る</button>
+        <button class="btn" data-share="copy">📋 リンクをコピー</button>
+        <button class="btn" data-share="native">📤 共有</button>
+      </div>
+    </div>
+
+    <div class="chat" id="chat" aria-live="polite"></div>
+
+    <div class="mic-dock card">
+      <div class="live-text" id="live-text"><span class="placeholder">🎙️ マイクをオンにして話してください。間が空いても大丈夫です。</span></div>
+      <div class="mic-row">
+        <button class="mic-btn" id="btn-mic" aria-pressed="false" title="マイク ON/OFF">
+          <span class="mic-icon">🎙️</span>
+          <span class="mic-wave"></span>
+        </button>
+        <button class="btn primary" id="btn-commit" disabled>話し終わった ✔</button>
+        <button class="icon-btn" id="btn-keyboard" title="文字で送る">⌨️</button>
+      </div>
+      <div class="silence-bar" id="silence-bar"><span></span></div>
+      <form class="text-send" id="form-text" hidden>
+        <input type="text" id="input-text" placeholder="文字で送る（翻訳されて相手に読み上げられます）" maxlength="500">
+        <button class="btn primary" type="submit">送信</button>
+      </form>
+      <div class="dock-status">
+        <span id="speech-status">マイク: OFF</span>
+        <span id="tts-status">🔊 自動読み上げ</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 公開範囲・公開許可リスト ===== -->
+  <section class="view" id="view-allow">
+    <div class="card">
+      <h2>🔒 公開範囲の設定</h2>
+      <p class="muted small">オンライン状態・プロフィール（ユーザー名）・招待ルームへの参加可否を、誰に公開するかを選びます。初期設定は「非公開」です。</p>
+      <div class="vis-options" id="vis-options">
+        <label class="vis-opt"><input type="radio" name="visibility" value="private">
+          <span><strong>🔒 非公開（プライベート）</strong><small>誰にも公開しません。ランダム雑談では「Guest-xxxx」と表示されます。</small></span></label>
+        <label class="vis-opt"><input type="radio" name="visibility" value="allowlist">
+          <span><strong>👨‍👩‍👧 許可リストの会員だけに公開</strong><small>下のリストで「公開」にした家族・友だちだけに公開します。</small></span></label>
+        <label class="vis-opt"><input type="radio" name="visibility" value="public">
+          <span><strong>🌍 全体公開</strong><small>ランダム雑談の相手にもユーザー名を表示します。</small></span></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>👥 公開許可リスト</h2>
+      <form class="row" id="form-search">
+        <input type="search" id="input-search" placeholder="ユーザー名 または メールアドレスで検索" minlength="2">
+        <button class="btn" type="submit">検索</button>
+      </form>
+      <ul class="member-list" id="search-results"></ul>
+
+      <div class="list-head">
+        <h3>登録済みの会員</h3>
+        <div class="bulk">
+          <button class="link-btn" id="btn-allow-all-on">すべて公開</button>
+          <button class="link-btn" id="btn-allow-all-off">すべて非公開</button>
+        </div>
+      </div>
+      <ul class="member-list" id="allow-list"><li class="muted small">読み込み中…</li></ul>
+    </div>
+
+    <div class="card">
+      <h3>📤 家族・友だちを招待</h3>
+      <p class="muted small">まだ会員でない人にアプリを紹介し、登録後にユーザー名を教えてもらってリストに追加しましょう。</p>
+      <div class="share-row">
+        <button class="btn line" data-share-app="line">LINEで送る</button>
+        <button class="btn" data-share-app="copy">📋 リンクをコピー</button>
+        <button class="btn" data-share-app="native">📤 共有</button>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="app-footer">
+  <span>© せかいザツダン</span>
+  <span data-version></span>
+  <button class="link-btn" id="btn-guide-footer">使い方ガイド</button>
+</footer>
+
+<!-- ===== マッチング成立演出（Google Earth Studio） ===== -->
+<div class="connect-overlay" id="connect-overlay" hidden>
+  <video id="earth-connect" muted playsinline preload="auto"></video>
+  <div class="connect-fallback" id="connect-fallback">
+    <div class="zoom-globe"></div>
+  </div>
+  <div class="connect-text">
+    <div class="connect-flags"><span id="cn-from">🇯🇵</span><span class="beam"></span><span id="cn-to">🌐</span></div>
+    <h2 id="cn-title">つながりました！</h2>
+    <p id="cn-sub"></p>
+  </div>
+</div>
+
+<!-- ===== モーダル：仮パスワード表示 ===== -->
+<div class="modal" id="modal-temp-pw" hidden>
+  <div class="modal-card narrow">
+    <h2>🎉 登録が完了しました</h2>
+    <p>あなたの仮パスワードです。ログイン後すぐに本パスワードへ変更していただきます。</p>
+    <div class="temp-pw-box">
+      <code id="temp-pw-text"></code>
+      <button class="btn small" id="btn-copy-temp">コピー</button>
+    </div>
+    <p class="muted small" id="temp-pw-mail"></p>
+    <button class="btn primary block" id="btn-temp-to-login">ログインへ進む</button>
+  </div>
+</div>
+
+<!-- ===== モーダル：パスワード忘れ ===== -->
+<div class="modal" id="modal-forgot" hidden>
+  <div class="modal-card narrow">
+    <button class="modal-close" data-close>✕</button>
+    <h2>🔐 パスワードを忘れた場合</h2>
+    <p class="muted small">登録したメールアドレス宛に仮パスワードを再発行します。</p>
+    <form id="form-forgot">
+      <label class="field"><span>登録メールアドレス</span>
+        <input type="email" name="email" required autocomplete="email">
+      </label>
+      <button class="btn primary block" type="submit">仮パスワードを再発行</button>
+    </form>
+  </div>
+</div>
+
+<!-- ===== モーダル：共有 ===== -->
+<div class="modal" id="modal-share" hidden>
+  <div class="modal-card narrow">
+    <button class="modal-close" data-close>✕</button>
+    <h2 id="share-title">📤 共有</h2>
+    <p class="muted small" id="share-desc"></p>
+    <input type="text" id="share-url" readonly class="share-url">
+    <div class="share-row">
+      <button class="btn line" data-share-modal="line">LINEで送る</button>
+      <button class="btn" data-share-modal="copy">📋 コピー</button>
+      <button class="btn" data-share-modal="native">📤 その他</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== モーダル：設定 ===== -->
+<div class="modal" id="modal-settings" hidden>
+  <div class="modal-card wide">
+    <button class="modal-close" data-close>✕</button>
+    <h2>⚙️ 設定 <span class="ver-badge" data-version></span></h2>
+
+    <section class="set-sec">
+      <h3>🔗 GAS ウェブアプリ URL</h3>
+      <div class="row">
+        <input type="url" id="set-gas-url" placeholder="https://script.google.com/macros/s/XXXX/exec">
+        <button class="btn" id="btn-save-gas">保存</button>
+        <button class="btn ghost" id="btn-test-gas">接続テスト</button>
+      </div>
+      <p class="muted small" id="gas-url-note">config.js の値より、ここで保存した値が優先されます（このブラウザのみ）。</p>
+    </section>
+
+    <section class="set-sec">
+      <h3>🤖 Gemini モード</h3>
+      <div class="mode-cards" id="mode-cards"></div>
+      <h4>思考レベル（Thinking Level）</h4>
+      <div class="segmented" id="thinking-seg"></div>
+      <details class="adv">
+        <summary>モデルIDの詳細設定</summary>
+        <p class="muted small">各モードが実際に使う API モデルIDを上書きできます。空欄で config.js の値に戻ります。</p>
+        <div id="model-overrides"></div>
+      </details>
+    </section>
+
+    <section class="set-sec">
+      <h3>🎙️ 音声入力・読み上げ</h3>
+      <label class="switch-row">
+        <span>無音が続いたら自動で送信</span>
+        <input type="checkbox" class="switch" id="set-autosend">
+      </label>
+      <label class="range-row">
+        <span>自動送信までの無音時間: <strong id="silence-val">4</strong> 秒</span>
+        <input type="range" id="set-silence" min="2" max="10" step="0.5">
+      </label>
+      <label class="switch-row">
+        <span>相手の発言を自動で読み上げる（Gemini TTS）</span>
+        <input type="checkbox" class="switch" id="set-autoplay">
+      </label>
+      <label class="field"><span>読み上げ音声</span>
+        <select id="set-voice"></select>
+      </label>
+      <label class="field"><span>あなたの母国語</span>
+        <select id="set-lang" data-lang-select></select>
+      </label>
+      <label class="field"><span>国・地域</span>
+        <select id="set-country" data-country-select></select>
+      </label>
+    </section>
+
+    <section class="set-sec">
+      <h3>🔑 GEMINI_API_KEY（3段階フォールバック）</h3>
+      <div class="key-slots" id="key-slots"></div>
+      <p class="muted small">第1優先が上限超過（429）・無効・通信エラーの場合、自動的に第2 → 第3優先へ切り替えます。キーは GAS のスクリプトプロパティに保存され、ブラウザには保存されません。</p>
+      <div id="admin-keys" hidden>
+        <h4>管理者：APIキーの登録</h4>
+        <label class="field"><span>第1優先</span><div class="pw-wrap"><input type="password" id="key-1" placeholder="変更しない場合は空欄" autocomplete="off"><button type="button" class="eye" data-eye>👁️</button></div></label>
+        <label class="field"><span>第2優先</span><div class="pw-wrap"><input type="password" id="key-2" placeholder="変更しない場合は空欄" autocomplete="off"><button type="button" class="eye" data-eye>👁️</button></div></label>
+        <label class="field"><span>第3優先</span><div class="pw-wrap"><input type="password" id="key-3" placeholder="変更しない場合は空欄" autocomplete="off"><button type="button" class="eye" data-eye>👁️</button></div></label>
+        <label class="check small"><input type="checkbox" id="key-clear"> 空欄のスロットを削除する</label>
+        <div class="row">
+          <button class="btn primary" id="btn-save-keys">キーを保存</button>
+          <button class="btn ghost" id="btn-test-keys">全キーをテスト</button>
+        </div>
+        <ul class="key-test" id="key-test"></ul>
+      </div>
+    </section>
+
+    <section class="set-sec">
+      <h3>ℹ️ バージョン情報</h3>
+      <p>アプリ: <strong data-version></strong>　/　サーバー: <strong id="server-version">—</strong></p>
+      <button class="link-btn" id="btn-reset-guide">使い方ガイドを最初から表示する</button>
+    </section>
+  </div>
+</div>
+
+<!-- ===== モーダル：使い方ガイド ===== -->
+<div class="modal" id="modal-guide" hidden>
+  <div class="modal-card wide guide">
+    <button class="modal-close" data-close>✕</button>
+    <h2>📖 使い方ガイド</h2>
+    <div class="guide-steps" id="guide-steps">
+      <article class="g-step active" data-step="1">
+        <div class="g-num">1</div>
+        <h3>会員登録と規約同意・パスワード設定</h3>
+        <ol>
+          <li>「新規会員登録」でメールアドレス・ユーザー名・母国語・国を入力します。</li>
+          <li>注意事項・免責事項・自己責任・当事者間解決の<strong>4つすべてにチェック</strong>すると登録ボタンが押せます。</li>
+          <li>画面に<strong>仮パスワード</strong>が表示され、メールでも届きます。</li>
+          <li>仮パスワードでログインすると、<strong>本パスワードへの変更画面</strong>が自動で開きます。</li>
+          <li>パスワード欄の 👁️ で表示／非表示を切り替えられます。忘れたら「パスワードを忘れた場合」から再発行できます。</li>
+        </ol>
+      </article>
+      <article class="g-step" data-step="2">
+        <div class="g-num">2</div>
+        <h3>公開範囲（デフォルト非公開・許可リスト・LINE共有）</h3>
+        <ol>
+          <li>最初は<strong>「非公開」</strong>。オンライン状態もユーザー名も誰にも見えません。</li>
+          <li>メニュー →「公開範囲・許可リスト」で家族や友だちを検索して追加します。</li>
+          <li>一覧のスイッチで<strong>公開 / 非公開</strong>をワンクリックで切り替えられます。</li>
+          <li>公開範囲を「許可リストの会員だけに公開」にすると、リストの人にだけ見えます。</li>
+          <li>「招待ルームを作る」→<strong>「LINEで送る」</strong>で、その場で家族を呼べます。</li>
+        </ol>
+      </article>
+      <article class="g-step" data-step="3">
+        <div class="g-num">3</div>
+        <h3>テーマ選択から音声雑談・リアルタイム翻訳まで</h3>
+        <ol>
+          <li>ホームで「映画」「アニメ」などのテーマを選び<strong>「世界とつながる」</strong>を押します。</li>
+          <li>地球の映像を見ながら待つと、同じテーマの相手とマッチングします。</li>
+          <li>🎙️を押して母国語で話すだけ。あなたの言葉は相手の言語に翻訳されて読み上げられます。</li>
+          <li>相手の発言はあなたの言語に翻訳され、<strong>Gemini TTS</strong> の自然な声で再生されます。</li>
+          <li>終わるときは「退出」。文字で送りたいときは ⌨️ から入力できます。</li>
+        </ol>
+      </article>
+      <article class="g-step" data-step="4">
+        <div class="g-num">4</div>
+        <h3>音声入力のコツと Gemini モード切り替え</h3>
+        <ol>
+          <li>考えながら<strong>途中で間が空いても認識は途切れません</strong>（連続認識）。</li>
+          <li>話し終えたら<strong>「話し終わった ✔」</strong>を押すか、設定した秒数（初期4秒）黙ると自動送信されます。</li>
+          <li>相手の声を読み上げている間はマイクが自動で一時停止し、聞き取りミスを防ぎます。</li>
+          <li>⚙️設定で<strong>モード</strong>（自動 / 日々の暮らし / 詳細な分析 / コードと複雑な作業）と<strong>思考レベル</strong>を選べます。普段は「自動」＋「標準」がおすすめです。</li>
+          <li>ヘッダーの「API: 第1優先」表示で、いま稼働中の API キーがわかります。</li>
+        </ol>
+      </article>
+    </div>
+    <div class="guide-nav">
+      <button class="btn ghost" id="g-prev">← 前へ</button>
+      <div class="g-dots" id="g-dots"></div>
+      <button class="btn primary" id="g-next">次へ →</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-stack" id="toast-stack" aria-live="assertive"></div>
+<div class="loading" id="loading" hidden><div class="spinner"></div><p id="loading-text">通信中…</p></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

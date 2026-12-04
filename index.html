@@ -56,7 +56,7 @@
   <section class="view" id="view-auth">
     <div class="hero">
       <h1>テーマを選ぶだけで、<br>世界の誰かと<span class="grad">母国語のまま</span>おしゃべり。</h1>
-      <p>あなたの声は相手の言葉に、相手の声はあなたの言葉に。Gemini がリアルタイムで翻訳して読み上げます。</p>
+      <p>あなたの声は相手の言葉に、相手の声はあなたの言葉に。<br>Gemini Live Translate が約2秒で、相手の声をあなたの言語の声に置き換えます。</p>
     </div>
 
     <div class="card auth-card">
@@ -209,6 +209,7 @@
         </div>
       </div>
       <div class="room-tools">
+        <span class="mode-badge" id="mode-badge">接続準備中…</span>
         <span class="room-theme" id="room-theme"></span>
         <button class="icon-btn" id="btn-room-share" title="ルームを共有">📤</button>
         <button class="btn danger small" id="btn-leave">退出</button>
@@ -238,6 +239,10 @@
         <button class="icon-btn" id="btn-keyboard" title="文字で送る">⌨️</button>
       </div>
       <div class="silence-bar" id="silence-bar"><span></span></div>
+      <div class="live-controls" id="live-controls" hidden>
+        <label>🌐 原音の音量 <input type="range" id="room-orig-vol" min="0" max="100" step="5"></label>
+        <label>🗣️ 通訳音声の音量 <input type="range" id="room-tr-vol" min="0" max="150" step="5"></label>
+      </div>
       <form class="text-send" id="form-text" hidden>
         <input type="text" id="input-text" placeholder="文字で送る（翻訳されて相手に読み上げられます）" maxlength="500">
         <button class="btn primary" type="submit">送信</button>
@@ -387,7 +392,24 @@
     </section>
 
     <section class="set-sec">
-      <h3>🎙️ 音声入力・読み上げ</h3>
+      <h3>⚡ 通訳方式</h3>
+      <div class="segmented" id="interp-seg">
+        <button data-interp="live">⚡ Live通訳<small>約2秒・声を置き換え</small></button>
+        <button data-interp="relay">📝 リレー方式<small>文字→翻訳→読み上げ</small></button>
+      </div>
+      <p class="muted small">Live通訳は相手の声を直接受け取り、Gemini Live Translate があなたの言語の声で同時通訳します。どちらかがリレー方式の場合や、つながらない場合はリレー方式で会話します。</p>
+      <label class="switch-row">
+        <span>ヘッドホン・イヤホンを使う（通訳音声の再生中もマイクを下げない）</span>
+        <input type="checkbox" class="switch" id="set-headphones">
+      </label>
+      <label class="range-row">
+        <span>Live通訳中の原音（相手の生の声）の音量: <strong id="orig-vol-val">15</strong>%</span>
+        <input type="range" id="set-orig-vol" min="0" max="100" step="5">
+      </label>
+    </section>
+
+    <section class="set-sec">
+      <h3>🎙️ 音声入力・読み上げ（リレー方式）</h3>
       <label class="switch-row">
         <span>無音が続いたら自動で送信</span>
         <input type="checkbox" class="switch" id="set-autosend">
@@ -471,8 +493,9 @@
         <ol>
           <li>ホームで「映画」「アニメ」などのテーマを選び<strong>「世界とつながる」</strong>を押します。</li>
           <li>地球の映像を見ながら待つと、同じテーマの相手とマッチングします。</li>
-          <li>🎙️を押して母国語で話すだけ。あなたの言葉は相手の言語に翻訳されて読み上げられます。</li>
-          <li>相手の発言はあなたの言語に翻訳され、<strong>Gemini TTS</strong> の自然な声で再生されます。</li>
+          <li>つながると<strong>「⚡ Live通訳」</strong>が始まります。ふつうに話すだけで、相手には約2秒で相手の言語の声で届きます。</li>
+          <li>相手の声も、<strong>Gemini Live Translate</strong> があなたの言語の声に置き換えて再生します。字幕も表示されます。</li>
+          <li>回線の都合でつながらない場合は<strong>「📝 リレー方式」</strong>（文字起こし→翻訳→Gemini TTS 読み上げ）に自動で切り替わります。</li>
           <li>終わるときは「退出」。文字で送りたいときは ⌨️ から入力できます。</li>
         </ol>
       </article>
@@ -480,9 +503,10 @@
         <div class="g-num">4</div>
         <h3>音声入力のコツと Gemini モード切り替え</h3>
         <ol>
-          <li>考えながら<strong>途中で間が空いても認識は途切れません</strong>（連続認識）。</li>
+          <li>Live通訳では🎙️がミュートボタンになります。<strong>イヤホン</strong>を使うと通訳音声がマイクに入らず、いちばん快適です。</li>
+          <li>リレー方式では、考えながら<strong>途中で間が空いても認識は途切れません</strong>（連続認識）。</li>
           <li>話し終えたら<strong>「話し終わった ✔」</strong>を押すか、設定した秒数（初期4秒）黙ると自動送信されます。</li>
-          <li>相手の声を読み上げている間はマイクが自動で一時停止し、聞き取りミスを防ぎます。</li>
+          <li>相手の声を再生している間は、マイクの音量を自動で下げて聞き取りミスを防ぎます。</li>
           <li>⚙️設定で<strong>モード</strong>（自動 / 日々の暮らし / 詳細な分析 / コードと複雑な作業）と<strong>思考レベル</strong>を選べます。普段は「自動」＋「標準」がおすすめです。</li>
           <li>ヘッダーの「API: 第1優先」表示で、いま稼働中の API キーがわかります。</li>
         </ol>
@@ -499,7 +523,10 @@
 <div class="toast-stack" id="toast-stack" aria-live="assertive"></div>
 <div class="loading" id="loading" hidden><div class="spinner"></div><p id="loading-text">通信中…</p></div>
 
+<audio id="remote-audio" autoplay playsinline></audio>
+
 <script src="config.js"></script>
+<script src="live.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

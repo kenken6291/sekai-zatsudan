@@ -4,10 +4,34 @@
  */
 window.APP_CONFIG = {
   APP_NAME: 'せかいザツダン',
-  VERSION: 'v1.0.0',
+  VERSION: 'v2.0.0',
 
   // GAS ウェブアプリ URL（例: https://script.google.com/macros/s/XXXX/exec）
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzJsxz9ijdr_TVye-cnCotW3SK3S3DZuMwHiQKh7JKocWnOKaWCv3yPbsyiLxXu29M09g/exec',
+
+  /**
+   * v2: Gemini Live Translate によるリアルタイム音声通訳
+   *  相手の生の声を WebRTC で受け取り、Gemini Live Translate で自分の言語の声に置き換えて再生します。
+   *  つながらない場合は v1 方式（文字起こし→翻訳→読み上げ）へ自動で切り替わります。
+   */
+  LIVE: {
+    enabled: true,
+    // 一時トークンで接続する WebSocket（上から順に試します。{TOKEN} は自動置換）
+    wsUrls: [
+      'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token={TOKEN}',
+      'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token={TOKEN}'
+    ],
+    connectTimeoutMs: 15000,   // この時間内に相手と音声がつながらなければ v1 方式へ
+    captionIdleMs: 1800        // 字幕を確定させる無音時間
+  },
+
+  // WebRTC の接続補助サーバー（STUN は無料の Google 公開サーバー）
+  // 社内LANやモバイル回線でつながりにくい場合は TURN サーバーを追加してください：
+  //   { urls: 'turn:turn.example.com:3478', username: 'user', credential: 'pass' }
+  ICE_SERVERS: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ],
 
   // ポーリング間隔（ミリ秒）
   POLL_ROOM_MS: 1500,

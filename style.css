@@ -1,4 +1,4 @@
-/* せかいザツダン v1.0.0 */
+/* せかいザツダン v2.0.0 */
 :root {
   --bg: #070b1f;
   --bg2: #0e1536;
@@ -273,6 +273,21 @@ select option { background: var(--bg2); }
 .silence-bar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--ok), var(--warn)); }
 .text-send { display: flex; gap: 8px; margin-top: 10px; }
 .dock-status { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); margin-top: 8px; }
+
+/* Live通訳 */
+.mode-badge { font-size: 0.75rem; font-weight: 800; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.mode-badge.live { color: #0b1026; background: linear-gradient(90deg, var(--ok), var(--pri)); border: none; box-shadow: 0 0 14px rgba(62, 230, 160, 0.5); }
+.mode-badge.relay { color: var(--warn); border-color: var(--warn); }
+.mode-badge.connecting { animation: blink 1.2s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: 0.45; } }
+.live-controls { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; margin-top: 10px; font-size: 0.8rem; color: var(--muted); }
+.live-controls label { display: flex; align-items: center; gap: 8px; }
+.live-controls input { width: 120px; accent-color: var(--pri); }
+.msg.live-now { border-color: var(--ok); }
+.msg.live-now .meta::before { content: '● '; color: var(--ok); }
+.mic-btn.muted { background: linear-gradient(135deg, #6b6f8f, #44486a); }
+.mic-btn.muted .mic-icon { filter: grayscale(1); }
+body.live-mode #btn-commit, body.live-mode #silence-bar { display: none; }
 
 /* ===== 地球演出 ===== */
 .connect-overlay { position: fixed; inset: 0; z-index: 80; background: #000; display: grid; place-items: center; animation: fadeIn 0.4s; }

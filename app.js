@@ -1,6 +1,6 @@
 /**
  * せかいザツダン - フロントエンド
- * Version: v1.0.0
+ * Version: v2.0.0
  */
 (() => {
   'use strict';
@@ -24,7 +24,11 @@
     silenceSec: CFG.SPEECH.silenceSec,
     autoSend: CFG.SPEECH.autoSend,
     autoPlay: true,
-    voice: 'Kore'
+    voice: 'Kore',
+    interp: 'live',      // live: Gemini Live Translate / relay: 文字起こし→翻訳→TTS
+    headphones: false,
+    origVol: 15,         // Live通訳中の原音の音量（%）
+    trVol: 100           // 通訳音声の音量（%）
   };
 
   const State = {
@@ -772,9 +776,10 @@
     },
     async next() {
       const item = this.queue.shift();
-      if (!item) { this.playing = false; Speech.resume(); $('#tts-status').textContent = State.settings.autoPlay ? '🔊 自動読み上げ' : '🔇 読み上げOFF'; return; }
+      if (!item) { this.playing = false; Speech.resume(); Live.duck(false); $('#tts-status').textContent = State.settings.autoPlay ? '🔊 自動読み上げ' : '🔇 読み上げOFF'; return; }
       this.playing = true;
       Speech.pause();
+      Live.duck(true);
       item.el?.classList.add('playing');
       $('#tts-status').textContent = '🔊 読み上げ中…';
       try {
@@ -848,7 +853,20 @@
     pollToken: 0,
     mySeqs: new Set(),
     init() {
-      $('#btn-mic').addEventListener('click', () => { Tts.unlock(); Speech.setOn(!Speech.on); });
+      $('#btn-mic').addEventListener('click', () => {
+        Tts.unlock();
+        if (Live.mode === 'live') Live.toggleMute();
+        else if (Live.mode === 'relay') Speech.setOn(!Speech.on);
+        else UI.toast('通訳方式を準備中です。少しお待ちください', 'warn');
+      });
+      $('#room-orig-vol').addEventListener('input', (e) => {
+        State.settings.origVol = Number(e.target.value); saveSettings();
+        if (!Live.sameLang) Live.setOrigVolume(State.settings.origVol / 100);
+      });
+      $('#room-tr-vol').addEventListener('input', (e) => {
+        State.settings.trVol = Number(e.target.value); saveSettings();
+        Live.translator && Live.translator.setVolume(State.settings.trVol / 100);
+      });
       $('#btn-commit').addEventListener('click', () => Speech.commit());
       $('#btn-keyboard').addEventListener('click', () => {
         const f = $('#form-text');
@@ -916,8 +934,9 @@
         : '招待ルームを作成しました。家族・友だちの参加を待っています…');
       UI.show('room');
       $('#tts-status').textContent = State.settings.autoPlay ? '🔊 自動読み上げ' : '🔇 読み上げOFF';
+      Live.reset();
       this.poll();
-      if (room.partner) setTimeout(() => Speech.setOn(true), 400);
+      if (room.partner) Live.begin();
     },
 
     renderHead(room) {
@@ -936,15 +955,16 @@
       const my = ++this.pollToken;
       while (State.room && my === this.pollToken) {
         try {
-          const r = await Api.call('pollRoom', { roomId: State.room.id, since: State.since });
+          const r = await Api.call('pollRoom', { roomId: State.room.id, since: State.since, sigSince: Live.sigSince });
           if (!State.room || my !== this.pollToken) return;
           const hadPartner = !!State.room.partner;
           State.room = Object.assign(State.room, r.room);
           this.renderHead(State.room);
           if (!hadPartner && r.room.partner) {
             this.sys(`${countryOf(r.room.partner.country).flag} ${r.room.partner.name} さんが参加しました！`);
-            Speech.setOn(true);
+            Live.begin();
           }
+          if (r.signals && r.signals.length) await Live.handleSignals(r.signals);
           r.messages.forEach((m) => this.receive(m));
           if (r.room.status === 'closed') {
             this.sys(r.room.closedByPartner ? '相手が退出しました。' : '会話は終了しました。');
@@ -962,6 +982,18 @@
     receive(m) {
       if (m.seq <= State.since) return;
       State.since = m.seq;
+      if (m.kind === 'caption') {
+        if (m.postedBy === State.user.id) return; // 自分の画面には Live 字幕として表示済み
+        if (m.from === State.user.id) {
+          const mineEl = this.bubble('me');
+          mineEl.innerHTML = `
+            <div class="main">${esc(m.text || '（発言）')}</div>
+            ${m.translated ? `<div class="sub">相手に届いた言葉（${esc(langOf(m.tgt).label)}）: ${esc(m.translated)}</div>` : ''}
+            <div class="meta">${this.time(m.ts)} ⚡ Live通訳</div>`;
+          this.scroll();
+        }
+        return;
+      }
       const mine = m.from === State.user.id;
       if (mine) {
         if (this.mySeqs.has(m.seq)) return;
@@ -1039,11 +1071,299 @@
     endLocal() {
       State.room = null;
       this.pollToken++;
+      Live.reset();
       Speech.reset();
       Tts.stop();
     },
 
     stopAll() { if (State.room) this.leave(false); }
+  };
+
+  /* =========================================================
+   *  v2: Live通訳コントローラ（WebRTC + Gemini Live Translate）
+   *  失敗時はリレー方式（v1）へ自動フォールバック
+   * ========================================================= */
+  const Live = {
+    mode: 'idle',          // idle | connecting | live | relay
+    rtc: null,
+    translator: null,
+    micStream: null,
+    micSrc: null,
+    duckGain: null,
+    remoteStream: null,
+    sigSince: 0,
+    timer: null,
+    starting: null,
+    answered: false,
+    muted: false,
+    sameLang: false,
+    cap: { el: null, input: '', output: '', idle: null },
+
+    capable() {
+      return !!(CFG.LIVE && CFG.LIVE.enabled && State.settings.interp === 'live' &&
+        window.SZRtc && SZRtc.supported() && window.SZLiveTranslator && SZLiveTranslator.supported());
+    },
+
+    reset() {
+      this.stop();
+      this.mode = 'idle';
+      this.sigSince = 0;
+      this.answered = false;
+      this.badge();
+    },
+
+    badge() {
+      const b = $('#mode-badge');
+      if (!b) return;
+      b.className = 'mode-badge';
+      if (this.mode === 'live') { b.classList.add('live'); b.textContent = this.sameLang ? '⚡ 直接通話' : '⚡ Live通訳'; }
+      else if (this.mode === 'relay') { b.classList.add('relay'); b.textContent = '📝 リレー方式'; }
+      else if (this.mode === 'connecting') { b.classList.add('connecting'); b.textContent = '🔄 Live通訳に接続中…'; }
+      else b.textContent = '⏳ 相手を待っています';
+    },
+
+    async begin() {
+      if (this.mode !== 'idle') return;
+      const room = State.room;
+      if (!room || !room.partner) return;
+      if (!this.capable()) {
+        const reason = State.settings.interp === 'relay' ? '設定でリレー方式を選択中' : 'この端末はLive通訳に未対応';
+        return this.toRelay(reason, true);
+      }
+      this.mode = 'connecting';
+      this.badge();
+      this.starting = this.prepare();
+      try {
+        await this.starting;
+      } catch (e) {
+        console.warn(e);
+        return this.toRelay('マイクを使用できません', true);
+      }
+      if (this.mode !== 'connecting' || !State.room) return;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => {
+        if (this.mode === 'connecting') this.toRelay('音声の直接接続がタイムアウトしました', true);
+      }, CFG.LIVE.connectTimeoutMs);
+      if (room.isOwner) {
+        try {
+          const sdp = await this.rtc.createOffer();
+          if (this.mode === 'connecting') await this.signal('offer', sdp);
+        } catch (e) {
+          console.warn(e);
+          this.toRelay('接続の準備に失敗しました', true);
+        }
+      }
+    },
+
+    async prepare() {
+      Tts.unlock();
+      const ctx = Tts.ctx;
+      if (ctx.state === 'suspended') await ctx.resume();
+      this.micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+      });
+      // マイク → ダッキング用ゲイン → 送信トラック
+      this.micSrc = ctx.createMediaStreamSource(this.micStream);
+      this.duckGain = ctx.createGain();
+      this.duckGain.gain.value = 1;
+      const dest = ctx.createMediaStreamDestination();
+      this.micSrc.connect(this.duckGain);
+      this.duckGain.connect(dest);
+      this.rtc = new SZRtc({
+        iceServers: CFG.ICE_SERVERS,
+        onRemoteStream: (st) => this.onRemote(st),
+        onState: (st) => this.onState(st)
+      });
+      this.rtc.init(dest.stream);
+    },
+
+    signal(type, sdp = '', reason = '') {
+      if (!State.room) return Promise.resolve();
+      return Api.call('signal', { roomId: State.room.id, type, sdp, reason });
+    },
+
+    async handleSignals(list) {
+      for (const sg of list) {
+        if (sg.seq <= this.sigSince) continue;
+        this.sigSince = sg.seq;
+        try {
+          if (sg.type === 'relay') {
+            await this.toRelay(sg.reason ? `相手側: ${sg.reason}` : '相手がリレー方式です', false);
+          } else if (sg.type === 'offer') {
+            if (this.mode === 'relay') { await this.signal('relay', '', 'こちらはリレー方式で会話中'); continue; }
+            if (this.mode === 'idle') this.begin();
+            if (this.starting) await this.starting.catch(() => {});
+            if (!this.rtc || this.mode !== 'connecting' || this.answered) continue;
+            this.answered = true;
+            const sdp = await this.rtc.acceptOffer(sg.sdp);
+            await this.signal('answer', sdp);
+          } else if (sg.type === 'answer') {
+            if (this.rtc && State.room && State.room.isOwner) await this.rtc.acceptAnswer(sg.sdp);
+          }
+        } catch (e) {
+          console.warn('signal error', e);
+          await this.toRelay('接続情報の交換に失敗しました', true);
+        }
+      }
+    },
+
+    onRemote(stream) {
+      this.remoteStream = stream;
+      const a = $('#remote-audio');
+      a.srcObject = stream;
+      a.volume = 0;
+      a.play().catch(() => {});
+    },
+
+    onState(st) {
+      if (st === 'connected' && this.mode === 'connecting') this.goLive();
+      if ((st === 'failed' || st === 'closed') && (this.mode === 'connecting' || this.mode === 'live')) {
+        this.toRelay('音声の直接接続が切れました', true);
+      }
+    },
+
+    async goLive() {
+      clearTimeout(this.timer);
+      this.mode = 'live';
+      Speech.reset();
+      document.body.classList.add('live-mode');
+      $('#live-controls').hidden = false;
+      $('#room-orig-vol').value = State.settings.origVol;
+      $('#room-tr-vol').value = State.settings.trVol;
+      this.setMuted(false);
+      for (let i = 0; i < 20 && !this.remoteStream; i++) await sleep(100);
+      this.sameLang = State.room && State.room.partner && State.room.partner.lang === State.user.lang;
+      this.badge();
+      if (this.sameLang) {
+        this.setOrigVolume(1);
+        $('#speech-status').textContent = '⚡ 直接通話中（同じ言語のため通訳なし）';
+        Room.sys('同じ言語なので、通訳なしで直接お話しできます 🎧');
+        return;
+      }
+      this.setOrigVolume(State.settings.origVol / 100);
+      this.translator = new SZLiveTranslator({
+        ctx: Tts.ctx,
+        wsUrls: CFG.LIVE.wsUrls,
+        getToken: (fallback) => Api.call('liveToken', { fallback, targetLang: State.user.lang }),
+        onInput: (t) => this.caption('input', t),
+        onOutput: (t) => this.caption('output', t),
+        onTurn: () => this.flushCaption(),
+        onPlaying: (on) => this.duck(on),
+        onStatus: (t) => { if (this.mode === 'live') $('#speech-status').textContent = t; },
+        onFail: (msg) => this.toRelay(msg, true)
+      });
+      this.translator.setVolume(State.settings.trVol / 100);
+      try {
+        await this.translator.start(this.remoteStream);
+        if (this.mode === 'live') Room.sys('⚡ Live通訳を開始しました。ふつうに話すだけでOK（イヤホン推奨）');
+      } catch (e) {
+        console.warn(e);
+        this.toRelay('Live通訳を開始できませんでした', true);
+      }
+    },
+
+    caption(kind, text) {
+      if (this.mode !== 'live') return;
+      const c = this.cap;
+      if (!c.el) {
+        c.el = Room.bubble('them');
+        c.el.classList.add('live-now');
+        c.input = '';
+        c.output = '';
+      }
+      c[kind] += text;
+      c.el.innerHTML = `
+        <div class="main">${esc(c.output || '…')}</div>
+        ${c.input ? `<div class="sub">原文（${esc(langOf(State.room?.partner?.lang).label)}）: ${esc(c.input)}</div>` : ''}
+        <div class="meta">通訳中</div>`;
+      $('#live-text').innerHTML = `🗣️ ${esc(c.output || c.input)}`;
+      Room.scroll();
+      clearTimeout(c.idle);
+      c.idle = setTimeout(() => this.flushCaption(), CFG.LIVE.captionIdleMs);
+    },
+
+    flushCaption() {
+      const c = this.cap;
+      clearTimeout(c.idle);
+      if (!c.el) return;
+      const el = c.el;
+      const input = c.input.trim();
+      const output = c.output.trim();
+      c.el = null;
+      c.input = '';
+      c.output = '';
+      el.classList.remove('live-now');
+      const meta = el.querySelector('.meta');
+      if (meta) meta.textContent = `${Room.time(Date.now())} ⚡ Live通訳`;
+      if ((input || output) && State.room) {
+        Api.call('postCaption', { roomId: State.room.id, text: input, translated: output }).catch(() => {});
+      }
+    },
+
+    /** 通訳音声の再生中は自分のマイク送信を下げ、通訳音声が相手に回り込むのを防ぐ */
+    duck(on) {
+      if (!this.duckGain || State.settings.headphones || this.muted) return;
+      const ctx = Tts.ctx;
+      this.duckGain.gain.setTargetAtTime(on ? 0.12 : 1, ctx.currentTime, 0.06);
+    },
+
+    setOrigVolume(v) {
+      const a = $('#remote-audio');
+      a.volume = Math.max(0, Math.min(1, v));
+    },
+
+    toggleMute() { this.setMuted(!this.muted); },
+
+    setMuted(m) {
+      this.muted = m;
+      if (this.micStream) this.micStream.getAudioTracks().forEach((t) => (t.enabled = !m));
+      const btn = $('#btn-mic');
+      btn.classList.toggle('on', !m && this.mode === 'live');
+      btn.classList.toggle('muted', m);
+      btn.setAttribute('aria-pressed', String(!m));
+      if (this.mode === 'live') {
+        $('#live-text').innerHTML = m
+          ? '<span class="placeholder">🔇 ミュート中（🎙️で解除）</span>'
+          : '<span class="placeholder">⚡ ふつうに話してください。相手には約2秒で相手の言語の声で届きます。</span>';
+      }
+    },
+
+    async toRelay(reason, notify) {
+      if (this.mode === 'relay') return;
+      this.stop();
+      this.mode = 'relay';
+      this.badge();
+      if (!State.room) return;
+      if (notify) this.signal('relay', '', reason).catch(() => {});
+      Room.sys(`📝 リレー方式で会話します（${reason}）`);
+      if (State.room.partner) Speech.setOn(true);
+    },
+
+    stop() {
+      clearTimeout(this.timer);
+      this.flushCaption();
+      try { this.translator && this.translator.stop(); } catch { /* noop */ }
+      this.translator = null;
+      try { this.rtc && this.rtc.close(); } catch { /* noop */ }
+      this.rtc = null;
+      try { this.micSrc && this.micSrc.disconnect(); } catch { /* noop */ }
+      try { this.duckGain && this.duckGain.disconnect(); } catch { /* noop */ }
+      if (this.micStream) this.micStream.getTracks().forEach((t) => t.stop());
+      this.micStream = null;
+      this.micSrc = null;
+      this.duckGain = null;
+      this.remoteStream = null;
+      this.starting = null;
+      this.sameLang = false;
+      const a = $('#remote-audio');
+      if (a) { a.pause(); a.srcObject = null; }
+      document.body.classList.remove('live-mode');
+      const lc = $('#live-controls');
+      if (lc) lc.hidden = true;
+      const btn = $('#btn-mic');
+      if (btn) btn.classList.remove('muted');
+      this.muted = false;
+    }
   };
 
   /* =========================================================
@@ -1218,6 +1538,13 @@
         saveSettings();
       });
       $('#set-voice').addEventListener('change', (e) => { State.settings.voice = e.target.value; saveSettings(); });
+      $('#set-headphones').addEventListener('change', (e) => { State.settings.headphones = e.target.checked; saveSettings(); if (e.target.checked) Live.duck(false); });
+      $('#set-orig-vol').addEventListener('input', (e) => {
+        State.settings.origVol = Number(e.target.value);
+        $('#orig-vol-val').textContent = e.target.value;
+        saveSettings();
+        if (Live.mode === 'live' && !Live.sameLang) Live.setOrigVolume(State.settings.origVol / 100);
+      });
       $('#set-lang').addEventListener('change', (e) => this.saveProfile({ lang: e.target.value }));
       $('#set-country').addEventListener('change', (e) => this.saveProfile({ country: e.target.value }));
       $('#btn-save-keys').addEventListener('click', () => this.saveKeys());
@@ -1232,6 +1559,10 @@
       $('#set-silence').value = State.settings.silenceSec;
       $('#silence-val').textContent = State.settings.silenceSec;
       $('#set-voice').value = State.settings.voice;
+      $('#set-headphones').checked = State.settings.headphones;
+      $('#set-orig-vol').value = State.settings.origVol;
+      $('#orig-vol-val').textContent = State.settings.origVol;
+      this.renderInterp();
       const loggedIn = !!State.user;
       $('#set-lang').disabled = !loggedIn;
       $('#set-country').disabled = !loggedIn;
@@ -1240,6 +1571,18 @@
       this.renderKeySlots();
       if (loggedIn) this.loadKeyStatus();
       UI.open('modal-settings');
+    },
+
+    renderInterp() {
+      $$('[data-interp]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.interp === State.settings.interp);
+        b.onclick = () => {
+          State.settings.interp = b.dataset.interp;
+          saveSettings();
+          this.renderInterp();
+          UI.toast(b.dataset.interp === 'live' ? '次の会話から Live通訳を使います' : '次の会話からリレー方式を使います', 'ok');
+        };
+      });
     },
 
     renderModes() {

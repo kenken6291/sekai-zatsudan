@@ -1,7 +1,8 @@
-# 🌏 せかいザツダン（Sekai Zatsudan） v1.0.0
+# 🌏 せかいザツダン（Sekai Zatsudan） v2.0.0
 
 テーマを選ぶだけで世界中の誰かとつながり、**お互いの母国語のまま**リアルタイム音声雑談ができる Web アプリです。
-あなたの声 → 文字起こし → Gemini で相手の言語に翻訳 → 相手の端末で **Gemini TTS** が自然な声で読み上げます。
+**v2 の Live通訳**：相手の生の声を WebRTC で直接受け取り、**Gemini Live Translate**（`gemini-4-live-translate`）が約2秒で自分の言語の声に置き換えて再生します。
+つながらない場合は **リレー方式**（文字起こし → Gemini 翻訳 → Gemini TTS 読み上げ）へ自動で切り替わります。
 
 - フロントエンド: GitHub Pages（静的 HTML / CSS / JS）
 - バックエンド: Google Apps Script（認証・マッチング・会話中継・API キー中継）
@@ -12,6 +13,37 @@
 ---
 
 ## 1. システム全体アーキテクチャ
+
+### v2：Live通訳（メイン）
+
+```mermaid
+flowchart LR
+  subgraph A["Aさんのブラウザ（日本語）"]
+    AM["マイク"] --> AD["ダッキング<br>（通訳再生中は送信音量↓）"]
+    ALT["Gemini Live Translate<br>WebSocket 直結<br>相手の声→日本語の声"]
+    ASP["スピーカー<br>通訳音声＋原音(小)"]
+  end
+  subgraph B["Bさんのブラウザ（スペイン語）"]
+    BM["マイク"] --> BD["ダッキング"]
+    BLT["Gemini Live Translate<br>相手の声→スペイン語の声"]
+    BSP["スピーカー"]
+  end
+  AD -- "WebRTC P2P 生の声" --> BLT
+  BD -- "WebRTC P2P 生の声" --> ALT
+  ALT --> ASP
+  BLT --> BSP
+  GAS["GAS<br>・一時トークン発行（APIキーは渡さない）<br>・offer/answer 中継（シグナリング）<br>・字幕保存"]
+  A <-. "ポーリング" .-> GAS
+  B <-. "ポーリング" .-> GAS
+  GAS -- "auth_tokens（第1→第2→第3キー）" --> GEM["Gemini API"]
+```
+
+- 通訳は**聞き手側**で行います（自分に届いた相手の声を、自分の言語へ）。そのため翻訳先の言語は常に「自分の母国語」になり、トークンもその言語で固定して発行します。
+- 字幕：聞き手の画面に「訳文＋原文」がリアルタイムで表示されます。確定した字幕は GAS に保存され、話し手側の画面にも「相手に届いた言葉」として表示されます。
+- 同じ言語どうしの場合は通訳を使わず、そのまま直接通話になります。
+- 15 秒以内に音声がつながらない場合や、Live API に接続できない場合は、両者ともリレー方式に自動で切り替わります。
+
+### リレー方式（v1 方式・フォールバック）
 
 ```mermaid
 flowchart LR
@@ -90,7 +122,8 @@ sekai-zatsudan/
 ├── index.html          # 画面（認証・ホーム・待機・雑談・許可リスト・各モーダル）
 ├── style.css           # デザイン（ダーク宇宙テーマ・レスポンシブ）
 ├── config.js           # 外部設定（GAS_URL・テーマ・言語・Geminiモード・Earth動画パス）
-├── app.js              # フロントエンドロジック一式
+├── app.js              # フロントエンドロジック一式（認証・マッチング・ルーム・Live通訳制御）
+├── live.js             # v2: WebRTC 音声接続＋Gemini Live Translate エンジン（PCM変換・再生）
 ├── gas/
 │   └── Code.gs         # GAS バックエンド（GitHub Pages には不要。GAS エディタへ貼り付け）
 ├── assets/
@@ -118,6 +151,9 @@ sekai-zatsudan/
 | マッチング | CacheService のテーマ別キュー＋ LockService で同時成立を防止。15 秒応答のない待機者は除外 |
 | 翻訳 | 送信時に GAS で 1 回だけ翻訳（受信側の言語へ）。直近 6 発話を文脈に渡す |
 | メタ文言対策 | ① 翻訳プロンプトで「訳文のみ出力」を厳命 ② `sanitizeSpeech_()` で「翻訳:」「以下の文章を…」等を除去 ③ TTS には指示文を付けずセリフだけ送信 |
+| Live通訳 | WebRTC（STUN）で P2P 音声。シグナリングは GAS 経由で ICE 候補をまとめて 1 往復。聞き手側で Live Translate に 16kHz PCM を 100ms ごとに送り、24kHz PCM の訳音声を隙間なく再生 |
+| Live のキー保護 | GAS が `v1beta/auth_tokens` で一時トークンを発行（モデル・翻訳先言語を固定、30 分有効）。ブラウザに本物のキーは渡らない |
+| Live の再接続 | 切断・goAway で自動再接続（最大 5 回）。本命モデルで開始できなければ `LIVE_TRANSLATE_FALLBACK` で再試行 |
 | 音声入力 | `continuous=true`。ブラウザが無音で止めても自動再開。確定は「話し終わった」ボタンか無音 N 秒（2〜10 秒可変） |
 | エコー対策 | TTS 再生中は音声認識を一時停止し、終了後に自動再開 |
 | API キー | Script Properties に 3 つ保存。429・401・403・5xx・無効キー・通信エラーで次の優先度へ。稼働中の優先度をヘッダー表示 |
@@ -162,6 +198,8 @@ sekai-zatsudan/
 | `APP_URL` | ○ | GitHub Pages の URL（メール本文に記載） |
 | `DEFAULT_TEXT_MODEL` | | 翻訳のフォールバックモデル（既定 `gemini-2.5-flash`） |
 | `TTS_MODEL` | | TTS モデル（既定 `gemini-2.5-flash-preview-tts`） |
+| `LIVE_TRANSLATE_MODEL` | | Live通訳モデル（既定 `gemini-4-live-translate`） |
+| `LIVE_TRANSLATE_FALLBACK` | | 本命で開始できない時の予備（既定 `gemini-3.5-live-translate-preview`） |
 | `LOG_CONVERSATIONS` | | `true` で会話を Messages シートに記録（既定 `false`） |
 | `LOG_RETENTION_DAYS` | | 会話ログ保存日数（既定 7） |
 | `MAIL_SENDER_NAME` | | メール差出人名 |
@@ -195,12 +233,18 @@ sekai-zatsudan/
 1. 新規登録 → 4つの規約にチェック → 仮パスワード表示・メール受信を確認。
 2. 仮パスワードでログイン → 本パスワード変更画面に強制遷移することを確認。
 3. 管理者でログイン → ⚙️設定 →「全キーをテスト」で各キーの状態を確認。
-4. 別ブラウザ（シークレットウィンドウ）で 2 人目を登録し、同じテーマで「世界とつながる」→ 地球演出 → 音声雑談。
+4. 別の端末（スマホ＋PC など）で 2 人目を登録し、**母国語を別にして**同じテーマで「世界とつながる」→ 地球演出 → ルーム右上が「⚡ Live通訳」になることを確認。イヤホンを付けて話すと、相手側で約2秒後に訳音声が流れます。
+   - 「📝 リレー方式」になった場合は、チャット欄に理由が表示されます（マイク拒否・接続タイムアウト・Live API 接続失敗など）。
 5. 許可リストに相互追加 → 公開範囲「許可リストのみ」→ 招待ルーム →「LINEで送る」で参加確認。
 
 ---
 
 ## 5. 注意事項・制限
+
+- **Live通訳はイヤホン推奨**です。スピーカーで聞くと通訳音声がマイクに入りやすいため、通訳音声の再生中は自分の送信音量を自動で下げています（⚙️設定「ヘッドホンを使う」で解除）。
+- WebRTC は STUN のみで接続します。会社のネットワークや一部のモバイル回線などでは直接つながらないことがあり（目安 1〜2 割）、その場合はリレー方式になります。確実につなぎたい場合は `config.js` の `ICE_SERVERS` に TURN サーバーを追加してください。
+- Gemini 4 Live / Live Translate はプレビュー提供です。モデル名や接続先が変わった場合は、`LIVE_TRANSLATE_MODEL`（スクリプトプロパティ）と `config.js` の `LIVE.wsUrls` を書き換えてください。
+- Live通訳は音声をストリーミングし続けるため、リレー方式より API の利用量が多くなります。
 
 - 音声入力は Chrome / Edge / Safari（Web Speech API）で動作。非対応ブラウザは ⌨️ 文字入力で参加できます。マイク利用には HTTPS（GitHub Pages は対応済み）が必要です。
 - GAS の無料枠（URL Fetch 1 日 20,000 回、同時実行 30 程度）を超える規模の利用には向きません。数十人規模の想定です。

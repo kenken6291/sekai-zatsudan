@@ -1,6 +1,6 @@
 /**
  * せかいザツダン (Sekai Zatsudan) - Google Apps Script バックエンド
- * Version: v1.0.0
+ * Version: v2.0.0
  *
  * 機能:
  *  - 会員登録 / 仮パスワード発行（画面表示＋メール）/ 初回強制パスワード変更 / パスワード再発行
@@ -9,16 +9,19 @@
  *  - テーマ別ランダムマッチング・招待制プライベートルーム
  *  - 会話中継（Gemini 翻訳を送信時に実行）・Gemini TTS 中継
  *  - GEMINI_API_KEY 第1→第2→第3 優先 自動フォールバック
+ *  - v2: Gemini Live Translate 用の一時トークン発行 / WebRTC シグナリング中継 / 字幕保存
  *
  * 初回: エディタで setup() を1回実行 → ウェブアプリとしてデプロイ（実行ユーザー: 自分 / アクセス: 全員）
  */
 
-const APP_VERSION = 'v1.0.0';
+const APP_VERSION = 'v2.0.0';
 const TERMS_VERSION = '2026-12-01';
 
 const DEFAULTS = {
   DEFAULT_TEXT_MODEL: 'gemini-2.5-flash',
   TTS_MODEL: 'gemini-2.5-flash-preview-tts',
+  LIVE_TRANSLATE_MODEL: 'gemini-4-live-translate',
+  LIVE_TRANSLATE_FALLBACK: 'gemini-3.5-live-translate-preview',
   LOG_CONVERSATIONS: 'false',
   LOG_RETENTION_DAYS: '7',
   MAIL_SENDER_NAME: 'せかいザツダン',
@@ -96,6 +99,9 @@ const ROUTES = {
   pollRoom: pollRoom_,
   sendMessage: sendMessage_,
   leaveRoom: leaveRoom_,
+  signal: signal_,
+  postCaption: postCaption_,
+  liveToken: liveToken_,
   // AI
   tts: tts_,
   keyStatus: keyStatus_,
@@ -459,9 +465,11 @@ function pollRoom_(req) {
   const room = getRoom_(String(req.roomId || ''));
   if (!room || !room.members.some(function (m) { return m.id === user.id; })) throw appErr_('room_not_found', 'ルームが見つかりません');
   const since = Number(req.since || 0);
+  const sigSince = Number(req.sigSince || 0);
   return {
     room: roomView_(room, user),
-    messages: room.msgs.filter(function (m) { return m.seq > since; })
+    messages: room.msgs.filter(function (m) { return m.seq > since; }),
+    signals: (room.signals || []).filter(function (s) { return s.seq > sigSince && s.from !== user.id; })
   };
 }
 
@@ -530,11 +538,118 @@ function leaveRoom_(req) {
   return {};
 }
 
+/** WebRTC シグナリング（offer / answer / relay / bye）を中継 */
+function signal_(req) {
+  const user = auth_(req);
+  const type = String(req.type || '');
+  if (['offer', 'answer', 'relay', 'bye'].indexOf(type) < 0) throw appErr_('invalid_signal', 'シグナル種別が不正です');
+  const sdp = String(req.sdp || '').slice(0, 30000);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const room = getRoom_(String(req.roomId || ''));
+    if (!room || !room.members.some(function (m) { return m.id === user.id; })) throw appErr_('room_not_found', 'ルームが見つかりません');
+    room.signals = room.signals || [];
+    room.sigSeq = (room.sigSeq || 0) + 1;
+    room.signals.push({ seq: room.sigSeq, from: user.id, type: type, sdp: sdp, reason: String(req.reason || '').slice(0, 100), ts: Date.now() });
+    if (room.signals.length > 8) room.signals = room.signals.slice(-8);
+    saveRoom_(room);
+    return { seq: room.sigSeq };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Live 通訳で聞き手側が確定した字幕（相手の原文＋訳文）を保存。話し手側の画面にも表示される */
+function postCaption_(req) {
+  const user = auth_(req);
+  const text = String(req.text || '').trim().slice(0, 1500);
+  const translated = sanitizeSpeech_(String(req.translated || '')).slice(0, 1500);
+  if (!text && !translated) return {};
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  let msg;
+  try {
+    const room = getRoom_(String(req.roomId || ''));
+    if (!room || !room.members.some(function (m) { return m.id === user.id; })) throw appErr_('room_not_found', 'ルームが見つかりません');
+    const speaker = room.members.find(function (m) { return m.id !== user.id; });
+    if (!speaker) return {};
+    room.seq = (room.seq || 0) + 1;
+    msg = {
+      seq: room.seq, kind: 'caption', from: speaker.id, postedBy: user.id,
+      src: speaker.lang, tgt: getUser_(user.id).lang, text: text, translated: translated, ts: Date.now()
+    };
+    room.msgs.push(msg);
+    if (room.msgs.length > MAX_ROOM_MSGS) room.msgs = room.msgs.slice(-MAX_ROOM_MSGS);
+    saveRoom_(room);
+  } finally {
+    lock.releaseLock();
+  }
+  if (prop_('LOG_CONVERSATIONS') === 'true') {
+    append_('Messages', { roomId: req.roomId, seq: String(msg.seq), from: msg.from, src: msg.src, tgt: msg.tgt, text: msg.text, translated: msg.translated, ts: String(msg.ts) });
+  }
+  return { seq: msg.seq };
+}
+
+/**
+ * Gemini Live Translate 用の一時トークン（ephemeral token）を発行。
+ * 本物の API キーはブラウザに渡さず、翻訳先言語・モデルを固定した短命トークンだけを返す。
+ * req.fallback=true の場合は LIVE_TRANSLATE_FALLBACK のモデルで発行。
+ */
+function liveToken_(req) {
+  const user = auth_(req);
+  const model = req.fallback ? prop_('LIVE_TRANSLATE_FALLBACK') : prop_('LIVE_TRANSLATE_MODEL');
+  const lang = LANG_NAMES[req.targetLang] ? req.targetLang : user.lang;
+  const now = Date.now();
+  const body = {
+    uses: 4,
+    expireTime: new Date(now + 30 * 60000).toISOString(),
+    newSessionExpireTime: new Date(now + 3 * 60000).toISOString(),
+    liveConnectConstraints: {
+      model: 'models/' + model,
+      config: {
+        responseModalities: ['AUDIO'],
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+        translationConfig: { targetLanguageCode: lang, echoTargetLanguage: false }
+      }
+    }
+  };
+  const keys = getKeys_();
+  if (!keys.length) throw appErr_('no_api_key', 'GEMINI_API_KEY が未設定です');
+  const errors = [];
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    let res;
+    try {
+      res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { 'x-goog-api-key': k.key }, payload: JSON.stringify(body)
+      });
+    } catch (e) {
+      errors.push('第' + k.index + '優先: 通信エラー');
+      continue;
+    }
+    const code = res.getResponseCode();
+    const txt = res.getContentText();
+    if (code === 200) {
+      const data = JSON.parse(txt);
+      PropertiesService.getScriptProperties().setProperty('ACTIVE_KEY_INDEX', String(k.index));
+      return { token: data.name, model: model, targetLang: lang, expireTime: body.expireTime, keyIndex: k.index };
+    }
+    const keyProblem = code === 429 || code === 401 || code === 403 || code >= 500 ||
+      (code === 400 && /API_KEY_INVALID|API key not valid|API key expired/i.test(txt));
+    errors.push('第' + k.index + '優先: HTTP ' + code);
+    if (!keyProblem) throw appErr_('live_token_failed', 'Live トークン発行エラー: ' + txt.slice(0, 200));
+  }
+  throw appErr_('all_keys_failed', 'すべての API キーが利用できません（' + errors.join(' / ') + '）');
+}
+
 function newRoom_(theme, isPrivate, members) {
   const room = {
     id: 'r' + Utilities.getUuid().replace(/-/g, '').slice(0, 14),
     theme: theme, private: isPrivate, code: '', status: 'open',
-    members: members, msgs: [], seq: 0, createdAt: Date.now()
+    members: members, msgs: [], seq: 0, signals: [], sigSeq: 0, createdAt: Date.now()
   };
   if (isPrivate) {
     room.code = roomCode_();
@@ -744,7 +859,7 @@ function keyStatus_(req) {
   });
   return {
     slots: slots, activeIndex: Number(p.getProperty('ACTIVE_KEY_INDEX') || (slots[0] ? 1 : 0)),
-    isAdmin: user.isAdmin, ttsModel: prop_('TTS_MODEL'), defaultModel: prop_('DEFAULT_TEXT_MODEL')
+    isAdmin: user.isAdmin, ttsModel: prop_('TTS_MODEL'), defaultModel: prop_('DEFAULT_TEXT_MODEL'), liveModel: prop_('LIVE_TRANSLATE_MODEL')
   };
 }
 

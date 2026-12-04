@@ -4,14 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>せかいザツダン | 言語の壁なし・世界とつながる音声雑談</title>
-<meta name="description" content="テーマを選ぶだけで世界中の誰かとつながり、お互いの母国語のままリアルタイム音声雑談。Gemini翻訳＆音声読み上げ。">
+<meta name="description" content="眠れない深夜、休憩の5分、好きな映画やアニメを語りたい時に。テーマを選ぶだけで世界の誰かとつながり、お互いの母国語のままリアルタイム音声雑談。AIが同時通訳します。">
 <meta name="theme-color" content="#070b1f">
-<meta property="og:title" content="せかいザツダン">
-<meta property="og:description" content="言語の壁なし・世界とつながる音声雑談">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="せかいザツダン">
+<meta property="og:title" content="せかいザツダン｜眠れない夜、地球の裏側の誰かとおしゃべり。">
+<meta property="og:description" content="言語の壁なし。テーマを選ぶだけで世界の誰かと母国語のまま音声雑談🌏 AIがリアルタイム通訳">
+<meta property="og:url" content="https://kenken6291.github.io/sekai-zatsudan/">
+<meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="growth.css">
 </head>
 <body>
 
@@ -34,6 +39,7 @@
     <button class="key-chip" id="key-chip" title="APIキー稼働状況" hidden>
       <span class="dot"></span><span id="key-chip-text">API: —</span>
     </button>
+    <a class="icon-btn gw-head-link" href="https://kenken6291.github.io/sekai-tsunagu-radio/?utm_source=sekai-zatsudan&utm_medium=header" target="_blank" rel="noopener" title="姉妹サイト：せかいつなぐラジオ（世界の声を聴くラジオ）">📻</a>
     <button class="icon-btn" id="btn-guide" title="使い方ガイド">❓</button>
     <button class="icon-btn" id="btn-settings" title="設定">⚙️</button>
     <div class="user-menu" id="user-menu" hidden>
@@ -50,15 +56,36 @@
   </div>
 </header>
 
+<!-- ===== キャッチコピー＆ユースケース（growth.js がログイン前は大きく／ホームではコンパクトに表示） ===== -->
+<section class="gw-hero" id="gw-hero" aria-label="こんな時に話してください">
+  <h1 class="gw-catch">眠れない夜、ちょっと誰かと話したい。<br><span class="gw-grad">地球の裏側の誰かと、母国語のまま。</span></h1>
+  <p class="gw-lead">テーマを選ぶだけで、同じ話をしたい世界の誰かとつながります。<br>あなたの声は相手の言葉に、相手の声はあなたの言葉に。Gemini Live Translate が約2秒で通訳します。</p>
+  <div class="gw-now-note" id="gw-now-note">🌏 世界はいつもどこかで起きています</div>
+  <div class="gw-cases">
+    <button type="button" class="gw-case" data-mood="night" data-theme="free"><span class="gw-ci">🌙</span><b>眠れない深夜に</b><small>日本が夜でも、<br>どこかの国はお昼です</small></button>
+    <button type="button" class="gw-case" data-mood="work" data-theme="free"><span class="gw-ci">☕</span><b>休憩の5分だけ</b><small>作業の合間に<br>ちょっと世界とおしゃべり</small></button>
+    <button type="button" class="gw-case" data-mood="travel" data-theme="travel"><span class="gw-ci">✈️</span><b>海外旅行気分で</b><small>行きたい国の人に<br>おすすめを聞いてみる</small></button>
+    <button type="button" class="gw-case" data-theme="anime"><span class="gw-ci">🎬</span><b>好きを語りたい時</b><small>映画・アニメ・ゲームを<br>世界のファンと語る</small></button>
+  </div>
+  <div class="gw-clock" id="gw-clock" aria-label="世界の時刻"></div>
+  <div class="gw-hero-actions">
+    <button class="gw-x" type="button" data-gw-x="app"><span class="gw-xlogo">𝕏</span> このサイトを紹介する</button>
+  </div>
+  <a class="gw-cross" href="https://kenken6291.github.io/sekai-tsunagu-radio/?utm_source=sekai-zatsudan&utm_medium=hero" target="_blank" rel="noopener">
+    <span class="gw-cross-icon">📻</span>
+    <span class="gw-cross-body">
+      <span class="gw-cross-label">姉妹サイト</span>
+      <span class="gw-cross-title">話す前に、まずは聴いてみる「せかいつなぐラジオ」</span>
+      <span class="gw-cross-desc">世界の人の会話を翻訳字幕つきで聴けるコミュニティラジオ。作業中のBGMにも。</span>
+    </span>
+    <span class="gw-cross-go">聴いてみる →</span>
+  </a>
+</section>
+
 <main id="app">
 
   <!-- ===== 認証（ログイン / 新規登録 / パスワード忘れ） ===== -->
   <section class="view" id="view-auth">
-    <div class="hero">
-      <h1>テーマを選ぶだけで、<br>世界の誰かと<span class="grad">母国語のまま</span>おしゃべり。</h1>
-      <p>あなたの声は相手の言葉に、相手の声はあなたの言葉に。<br>Gemini Live Translate が約2秒で、相手の声をあなたの言語の声に置き換えます。</p>
-    </div>
-
     <div class="card auth-card">
       <div class="tabs" role="tablist">
         <button class="tab active" data-tab="login" role="tab">ログイン</button>
@@ -211,6 +238,7 @@
       <div class="room-tools">
         <span class="mode-badge" id="mode-badge">接続準備中…</span>
         <span class="room-theme" id="room-theme"></span>
+        <button class="gw-x gw-sm" type="button" data-gw-x="room" title="雑談のテーマと相手の国をXでシェア"><span class="gw-xlogo">𝕏</span></button>
         <button class="icon-btn" id="btn-room-share" title="ルームを共有">📤</button>
         <button class="btn danger small" id="btn-leave">退出</button>
       </div>
@@ -304,7 +332,23 @@
   <span>© せかいザツダン</span>
   <span data-version></span>
   <button class="link-btn" id="btn-guide-footer">使い方ガイド</button>
+  <a class="gw-foot-link" href="https://kenken6291.github.io/sekai-tsunagu-radio/?utm_source=sekai-zatsudan&utm_medium=footer" target="_blank" rel="noopener">📻 姉妹サイト：せかいつなぐラジオ</a>
 </footer>
+
+<!-- ===== 利用後カード（1分以上雑談して戻った時に表示） ===== -->
+<div class="gw-after" id="gw-after" hidden role="dialog" aria-label="雑談をシェア">
+  <button class="gw-after-close" id="gw-after-close" aria-label="閉じる">✕</button>
+  <h3>🌏 おつかれさまでした！</h3>
+  <p id="gw-after-text"></p>
+  <button class="gw-x" type="button" id="gw-after-x"><span class="gw-xlogo">𝕏</span> 今日の雑談をシェア</button>
+  <a class="gw-cross" href="https://kenken6291.github.io/sekai-tsunagu-radio/?utm_source=sekai-zatsudan&utm_medium=after_session" target="_blank" rel="noopener">
+    <span class="gw-cross-icon">📻</span>
+    <span class="gw-cross-body">
+      <span class="gw-cross-title">余韻のまま、世界の声を聴きませんか？</span>
+      <span class="gw-cross-desc">せかいつなぐラジオ：世界の会話を翻訳字幕つきで流しっぱなしに</span>
+    </span>
+  </a>
+</div>
 
 <!-- ===== マッチング成立演出（Google Earth Studio） ===== -->
 <div class="connect-overlay" id="connect-overlay" hidden>
@@ -359,6 +403,7 @@
       <button class="btn line" data-share-modal="line">LINEで送る</button>
       <button class="btn" data-share-modal="copy">📋 コピー</button>
       <button class="btn" data-share-modal="native">📤 その他</button>
+      <button class="gw-x" type="button" data-gw-x="app"><span class="gw-xlogo">𝕏</span> Xでシェア</button>
     </div>
   </div>
 </div>
@@ -528,5 +573,6 @@
 <script src="config.js"></script>
 <script src="live.js"></script>
 <script src="app.js"></script>
+<script src="growth.js" data-site="zatsudan"></script>
 </body>
 </html>

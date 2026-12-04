@@ -4,7 +4,7 @@
  */
 window.APP_CONFIG = {
   APP_NAME: 'せかいザツダン',
-  VERSION: 'v2.0.0',
+  VERSION: 'v2.1.0',
 
   // GAS ウェブアプリ URL（例: https://script.google.com/macros/s/XXXX/exec）
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzJsxz9ijdr_TVye-cnCotW3SK3S3DZuMwHiQKh7JKocWnOKaWCv3yPbsyiLxXu29M09g/exec',
